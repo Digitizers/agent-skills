@@ -156,6 +156,10 @@ repository also has a standalone regression script and tool directories are
 not Python packages, so generic discovery can report `0 tests` while skipping
 them.
 
+## Built by Digitizer
+
+This project is built and maintained by [Digitizer](https://www.digitizer.studio).
+
 ## License
 
 MIT.
