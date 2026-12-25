@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Regression tests for quota-guard.sh.
 set -euo pipefail
-unset QUOTA_WARN_PCT QUOTA_ACT_PCT QUOTA_WEEKLY_ACT_PCT QUOTA_STALE_SECONDS HANDOFF_UNATTENDED
+unset QUOTA_WARN_PCT QUOTA_ACT_PCT QUOTA_WEEKLY_ACT_PCT QUOTA_STALE_SECONDS HANDOFF_UNATTENDED CLAUDE_PID
 GUARD="$(cd "$(dirname "$0")" && pwd)/quota-guard.sh"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"; rm -f "${TMPDIR:-/tmp}"/handoff-quota-*-qg-test*' EXIT

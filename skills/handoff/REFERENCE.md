@@ -158,8 +158,12 @@ Unattended sessions (`claude -p`, scheduled runs) are warned but never
 stopped: there is nobody to run `/compact`, and stopping only kills the task.
 Detection (`handoff_common.py`'s `attended()`) is stricter than a simple
 "not 1" check: a session counts as unattended only when
-`CLAUDE_CODE_SESSION_ATTENDED` is exactly `"0"`, or `HANDOFF_UNATTENDED=1` is
-set. A missing or unrecognised value is treated as **attended** — an
+`CLAUDE_CODE_SESSION_ATTENDED` is exactly `"0"` and no app hosts it, or when
+`HANDOFF_UNATTENDED=1` is set. An app-hosted session is started with `--print`,
+so it reports `"0"` although a person is there; it is recognised by
+`--input-format stream-json` together with `--permission-prompt-tool stdio` on
+its command line. An SDK program that uses both with nobody watching should set
+`HANDOFF_UNATTENDED=1`. A missing or unrecognised value is treated as **attended** — an
 unrecognised value most likely means a future Claude Code changed the
 variable, and treating that as attended keeps the handoff nudge working
 instead of silently dropping it for everyone.
@@ -304,7 +308,8 @@ deleted and the checks stop.
 Limits:
 - It needs the session open. Jobs are not written to disk.
 - It relies on the agent following injected text. Nothing enforces it.
-- `claude -p` runs are skipped, as in the other guards.
+- `claude -p` runs are skipped, as in the other guards. App-hosted sessions are
+  not: scheduled jobs fire in them too (measured 2026-12-25).
 - `IDLE_HANDOFF=0` switches it off.
 
 ```json

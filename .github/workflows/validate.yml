@@ -47,7 +47,9 @@ jobs:
       - name: Run plugin cache GC unit tests
         run: python3 tools/plugin-cache-gc/test_plugin_cache_gc.py
       - name: Test the idle handoff hook
-        run: bash skills/handoff/scripts/test-idle-handoff.sh
+        run: |
+          bash skills/handoff/scripts/test-idle-handoff.sh
+          bash skills/handoff/scripts/test-handoff-common.sh
       - name: Test documented review polling commands
         run: python3 -m unittest discover -s skills/codex-review-loop/tests -p 'test_*.py'
       - name: Test the Codex review poller

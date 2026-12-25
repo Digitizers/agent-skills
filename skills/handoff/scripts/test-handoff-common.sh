@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Regression tests for handoff_common.py.
 set -euo pipefail
-unset HANDOFF_UNATTENDED CLAUDE_CODE_SESSION_ATTENDED HF_T HF_W
+unset HANDOFF_UNATTENDED CLAUDE_CODE_SESSION_ATTENDED CLAUDE_PID HF_T HF_W
 DIR="$(cd "$(dirname "$0")" && pwd)"
 fail() { echo "FAIL: $1" >&2; exit 1; }
 
@@ -34,6 +34,31 @@ import sys; sys.path.insert(0, '$DIR')
 import handoff_common as h; print(h.attended())")"
 [ "$OUT" = "False" ] || fail "manual override ignored"
 echo "PASS manual override"
+
+# 4b. An app-hosted session reports ATTENDED=0 but a person is there. `ps` is
+#     a fake that prints the command line under test.
+FAKE="$(mktemp -d)"; trap 'rm -rf "$FAKE"' EXIT
+printf '#!/bin/sh\n[ -n "$PS_FAIL" ] && exit 1\nprintf "%%s\\n" "$PS_ARGS"\n' > "$FAKE/ps"
+chmod +x "$FAKE/ps"
+hosted() { # $1=command line; more VAR=value settings may follow
+  local line="$1"; shift
+  env PATH="$FAKE:$PATH" CLAUDE_CODE_SESSION_ATTENDED=0 CLAUDE_PID=4242 PS_ARGS="$line" PS_FAIL= "$@" \
+    python3 -c "
+import sys; sys.path.insert(0, '$DIR')
+import handoff_common as h; print(h.attended())"
+}
+HOST="claude --print --input-format stream-json --output-format stream-json --permission-prompt-tool stdio --name x"
+[ "$(hosted "$HOST")" = "True" ] || fail "app-hosted session read as unattended"
+[ "$(hosted "claude -p --input-format=stream-json --permission-prompt-tool=stdio")" = "True" ] || fail "--name=value form ignored"
+[ "$(hosted "claude -p do the thing")" = "False" ] || fail "plain headless run read as hosted"
+[ "$(hosted "claude -p --input-format stream-json")" = "False" ] || fail "stream input alone read as hosted"
+[ "$(hosted "claude -p --permission-prompt-tool mcp__x__ask --input-format stream-json")" = "False" ] || fail "another permission tool read as hosted"
+[ "$(hosted "$HOST" HANDOFF_UNATTENDED=1)" = "False" ] || fail "manual override ignored for a hosted session"
+[ "$(hosted "$HOST" PS_FAIL=1)" = "False" ] || fail "a failing ps read as hosted"
+for bad in "" "1 2" "-1" "x"; do
+  [ "$(hosted "$HOST" CLAUDE_PID="$bad")" = "False" ] || fail "bad CLAUDE_PID '$bad' read as hosted"
+done
+echo "PASS app-hosted session is attended"
 
 # 5. Marker paths are session-scoped and name-scoped
 OUT="$(python3 -c "
