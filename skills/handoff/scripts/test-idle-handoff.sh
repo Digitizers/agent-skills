@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Regression tests for idle-handoff.sh.
 set -euo pipefail
-unset IDLE_HANDOFF IDLE_HANDOFF_MINUTES IDLE_HANDOFF_MIN_TOKENS HANDOFF_UNATTENDED
+unset IDLE_HANDOFF IDLE_HANDOFF_MINUTES IDLE_HANDOFF_MIN_TOKENS HANDOFF_UNATTENDED CLAUDE_PID
 SCRIPT="$(cd "$(dirname "$0")" && pwd)/idle-handoff.sh"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
@@ -78,6 +78,12 @@ echo "PASS restart unarms"
 # 8. Off switch, headless runs and garbage input are silent
 [ -z "$(IDLE_HANDOFF=0 prompt s3 "x" "$WORK/big.jsonl")" ] || fail "IDLE_HANDOFF=0 armed"
 [ -z "$(CLAUDE_CODE_SESSION_ATTENDED=0 prompt s3 "x" "$WORK/big.jsonl")" ] || fail "headless run armed"
+# ...but a session hosted by an app also reports 0, and it does arm.
+mkdir -p "$WORK/bin"
+printf '#!/bin/sh\necho "claude --print --input-format stream-json --permission-prompt-tool stdio"\n' > "$WORK/bin/ps"
+chmod +x "$WORK/bin/ps"
+PATH="$WORK/bin:$PATH" CLAUDE_PID=4242 CLAUDE_CODE_SESSION_ATTENDED=0 prompt s5 "x" "$WORK/big.jsonl" \
+  | grep -q CronCreate || fail "app-hosted session not armed"
 [ -z "$(echo 'not json' | bash "$SCRIPT")" ] || fail "garbage produced output"
 echo "PASS silent cases"
 

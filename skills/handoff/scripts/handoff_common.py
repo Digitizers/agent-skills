@@ -7,6 +7,7 @@ and ask a human to compact, which is the one thing it cannot do.
 """
 
 import os
+import subprocess
 import tempfile
 
 
@@ -19,13 +20,46 @@ def attended() -> bool:
     variable is treated as attended — an unnecessary nudge is cheap, a
     swallowed handoff is not. `HANDOFF_UNATTENDED=1` forces the other way for
     anything the variable does not cover.
+
+    A session that an app hosts also reports 0, because the app starts it with
+    `--print`. `hosted_by_app` tells it apart from a plain `claude -p` run.
     """
     if os.environ.get("HANDOFF_UNATTENDED") == "1":
         return False
     value = os.environ.get("CLAUDE_CODE_SESSION_ATTENDED")
     if value is None:
         return True
-    return value.strip() != "0"
+    return value.strip() != "0" or hosted_by_app()
+
+
+def hosted_by_app() -> bool:
+    """True when an app runs this session for a person: messages arrive on
+    stdin (`--input-format stream-json`) and permission questions go back to
+    the app (`--permission-prompt-tool stdio`), so someone is there to answer.
+
+    Read from the command line of `CLAUDE_PID`, which Claude Code sets to its
+    own pid for every hook. Measured on 2026-12-25: a `claude -p` run started
+    from inside a hosted session gets its own `CLAUDE_PID` and has neither
+    flag. An inherited marker variable would have leaked into it.
+    Any failure reads as "not hosted", which is the behaviour without this.
+    """
+    pid = os.environ.get("CLAUDE_PID", "")
+    if not (pid.isascii() and pid.isdigit()):
+        return False
+    try:
+        args = subprocess.run(
+            ["ps", "-ww", "-o", "args=", "-p", pid],
+            capture_output=True, text=True, errors="replace", timeout=5,
+        ).stdout.split()
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return _has_option(args, "--input-format", "stream-json") and _has_option(
+        args, "--permission-prompt-tool", "stdio"
+    )
+
+
+def _has_option(args: list, name: str, value: str) -> bool:
+    return f"{name}={value}" in args or (name, value) in zip(args, args[1:])
 
 
 def env_float(name: str, default: float) -> float:
