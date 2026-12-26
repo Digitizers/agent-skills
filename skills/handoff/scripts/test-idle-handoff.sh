@@ -79,11 +79,13 @@ echo "PASS restart unarms"
 [ -z "$(IDLE_HANDOFF=0 prompt s3 "x" "$WORK/big.jsonl")" ] || fail "IDLE_HANDOFF=0 armed"
 [ -z "$(CLAUDE_CODE_SESSION_ATTENDED=0 prompt s3 "x" "$WORK/big.jsonl")" ] || fail "headless run armed"
 # ...but a session hosted by an app also reports 0, and it does arm.
-mkdir -p "$WORK/bin"
-printf '#!/bin/sh\necho "claude --print --input-format stream-json --permission-prompt-tool stdio"\n' > "$WORK/bin/ps"
-chmod +x "$WORK/bin/ps"
-PATH="$WORK/bin:$PATH" CLAUDE_PID=4242 CLAUDE_CODE_SESSION_ATTENDED=0 prompt s5 "x" "$WORK/big.jsonl" \
-  | grep -q CronCreate || fail "app-hosted session not armed"
+python3 -c 'import sys, time; open(sys.argv[1], "w").close(); time.sleep(60)' "$WORK/ready" \
+  --print --input-format stream-json --permission-prompt-tool stdio &
+HOSTED=$!
+for _ in $(seq 100); do [ -e "$WORK/ready" ] && break; sleep 0.1; done
+ARMED="$(CLAUDE_PID=$HOSTED CLAUDE_CODE_SESSION_ATTENDED=0 prompt s5 "x" "$WORK/big.jsonl")"
+kill "$HOSTED"; wait "$HOSTED" 2>/dev/null || true
+echo "$ARMED" | grep -q CronCreate || fail "app-hosted session not armed"
 [ -z "$(echo 'not json' | bash "$SCRIPT")" ] || fail "garbage produced output"
 echo "PASS silent cases"
 
