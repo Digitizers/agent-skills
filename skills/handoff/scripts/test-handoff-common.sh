@@ -35,29 +35,46 @@ import handoff_common as h; print(h.attended())")"
 [ "$OUT" = "False" ] || fail "manual override ignored"
 echo "PASS manual override"
 
-# 4b. An app-hosted session reports ATTENDED=0 but a person is there. `ps` is
-#     a fake that prints the command line under test.
-FAKE="$(mktemp -d)"; trap 'rm -rf "$FAKE"' EXIT
-printf '#!/bin/sh\n[ -n "$PS_FAIL" ] && exit 1\nprintf "%%s\\n" "$PS_ARGS"\n' > "$FAKE/ps"
-chmod +x "$FAKE/ps"
-hosted() { # $1=command line; more VAR=value settings may follow
-  local line="$1"; shift
-  env PATH="$FAKE:$PATH" CLAUDE_CODE_SESSION_ATTENDED=0 CLAUDE_PID=4242 PS_ARGS="$line" PS_FAIL= "$@" \
-    python3 -c "
+# 4b. An app-hosted session reports ATTENDED=0 but a person is there. Each case
+#     is a real process that holds the arguments under test.
+WORK="$(mktemp -d)"; SLEEPER=""
+trap '[ -z "$SLEEPER" ] || kill "$SLEEPER" 2>/dev/null; rm -rf "$WORK"' EXIT
+start() { # "$@"=arguments of the stand-in for claude; sets SLEEPER
+  rm -f "$WORK/ready"
+  python3 -c 'import sys, time; open(sys.argv[1], "w").close(); time.sleep(60)' "$WORK/ready" "$@" &
+  SLEEPER=$!
+  for _ in $(seq 100); do [ -e "$WORK/ready" ] && return; sleep 0.1; done
+  fail "the stand-in process did not start"
+}
+stop() { kill "$SLEEPER"; wait "$SLEEPER" 2>/dev/null || true; SLEEPER=""; }
+ask() { # VAR=value settings
+  env CLAUDE_CODE_SESSION_ATTENDED=0 "$@" python3 -c "
 import sys; sys.path.insert(0, '$DIR')
 import handoff_common as h; print(h.attended())"
 }
-HOST="claude --print --input-format stream-json --output-format stream-json --permission-prompt-tool stdio --name x"
-[ "$(hosted "$HOST")" = "True" ] || fail "app-hosted session read as unattended"
-[ "$(hosted "claude -p --input-format=stream-json --permission-prompt-tool=stdio")" = "True" ] || fail "--name=value form ignored"
-[ "$(hosted "claude -p do the thing")" = "False" ] || fail "plain headless run read as hosted"
-[ "$(hosted "claude -p --input-format stream-json")" = "False" ] || fail "stream input alone read as hosted"
-[ "$(hosted "claude -p --permission-prompt-tool mcp__x__ask --input-format stream-json")" = "False" ] || fail "another permission tool read as hosted"
-[ "$(hosted "$HOST" HANDOFF_UNATTENDED=1)" = "False" ] || fail "manual override ignored for a hosted session"
-[ "$(hosted "$HOST" PS_FAIL=1)" = "False" ] || fail "a failing ps read as hosted"
-for bad in "" "1 2" "-1" "x"; do
-  [ "$(hosted "$HOST" CLAUDE_PID="$bad")" = "False" ] || fail "bad CLAUDE_PID '$bad' read as hosted"
+check() { # $1=expected $2=message; the rest are the arguments
+  local want="$1" message="$2"; shift 2
+  start "$@"
+  [ "$(ask CLAUDE_PID="$SLEEPER")" = "$want" ] || fail "$message"
+  stop
+}
+HOST=(--print --input-format stream-json --output-format stream-json --permission-prompt-tool stdio --name "x y")
+check True "app-hosted session read as unattended" "${HOST[@]}"
+check True "--name=value form ignored" -p --input-format=stream-json --permission-prompt-tool=stdio
+check False "plain headless run read as hosted" -p "do the thing"
+check False "stream input alone read as hosted" -p --input-format stream-json
+check False "another permission tool read as hosted" -p --permission-prompt-tool mcp__x__ask --input-format stream-json
+check False "options named inside a prompt read as hosted" \
+  -p "Explain --input-format stream-json and --permission-prompt-tool stdio"
+check False "options named inside a system prompt read as hosted" \
+  -p hi --append-system-prompt "--input-format=stream-json --permission-prompt-tool=stdio"
+start "${HOST[@]}"
+[ "$(ask CLAUDE_PID="$SLEEPER" HANDOFF_UNATTENDED=1)" = "False" ] || fail "manual override ignored for a hosted session"
+for bad in "" "1 2" "-1" "x" "99999999999999999999"; do
+  [ "$(ask CLAUDE_PID="$bad")" = "False" ] || fail "bad CLAUDE_PID '$bad' read as hosted"
 done
+GONE="$SLEEPER"; stop
+[ "$(ask CLAUDE_PID="$GONE")" = "False" ] || fail "a process that is gone read as hosted"
 echo "PASS app-hosted session is attended"
 
 # 5. Marker paths are session-scoped and name-scoped

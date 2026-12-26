@@ -162,7 +162,8 @@ Detection (`handoff_common.py`'s `attended()`) is stricter than a simple
 `HANDOFF_UNATTENDED=1` is set. An app-hosted session is started with `--print`,
 so it reports `"0"` although a person is there; it is recognised by
 `--input-format stream-json` together with `--permission-prompt-tool stdio` on
-its command line. An SDK program that uses both with nobody watching should set
+its command line, each read as a whole argument, so a prompt that mentions
+them does not count. An SDK program that uses both with nobody watching should set
 `HANDOFF_UNATTENDED=1`. A missing or unrecognised value is treated as **attended** — an
 unrecognised value most likely means a future Claude Code changed the
 variable, and treating that as attended keeps the handoff nudge working

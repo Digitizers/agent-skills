@@ -6,8 +6,9 @@ means — a disagreement there shows up as a headless run being told to stop
 and ask a human to compact, which is the one thing it cannot do.
 """
 
+import ctypes
 import os
-import subprocess
+import sys
 import tempfile
 
 
@@ -37,7 +38,7 @@ def hosted_by_app() -> bool:
     stdin (`--input-format stream-json`) and permission questions go back to
     the app (`--permission-prompt-tool stdio`), so someone is there to answer.
 
-    Read from the command line of `CLAUDE_PID`, which Claude Code sets to its
+    Read from the arguments of `CLAUDE_PID`, which Claude Code sets to its
     own pid for every hook. Measured on 2026-12-25: a `claude -p` run started
     from inside a hosted session gets its own `CLAUDE_PID` and has neither
     flag. An inherited marker variable would have leaked into it.
@@ -47,15 +48,44 @@ def hosted_by_app() -> bool:
     if not (pid.isascii() and pid.isdigit()):
         return False
     try:
-        args = subprocess.run(
-            ["ps", "-ww", "-o", "args=", "-p", pid],
-            capture_output=True, text=True, errors="replace", timeout=5,
-        ).stdout.split()
-    except (OSError, subprocess.SubprocessError):
+        args = _process_args(int(pid))
+    except (OSError, ValueError, AttributeError, ctypes.ArgumentError):
         return False
     return _has_option(args, "--input-format", "stream-json") and _has_option(
         args, "--permission-prompt-tool", "stdio"
     )
+
+
+def _process_args(pid: int) -> list:
+    """The arguments of a process, each one whole.
+
+    Not from `ps`: it joins them with spaces, so a prompt that only mentions
+    an option would look like the option itself.
+    """
+    if sys.platform == "darwin":
+        return _darwin_process_args(pid)
+    with open(f"/proc/{pid}/cmdline", "rb") as handle:
+        raw = handle.read()
+    return [a.decode("utf-8", "replace") for a in raw.split(b"\0")[:-1]]
+
+
+def _darwin_process_args(pid: int) -> list:
+    """`sysctl(KERN_PROCARGS2)`: argc, the executable path, padding, then the
+    arguments. The environment follows them and is never read out."""
+    if pid > 0x7FFFFFFF:
+        raise ValueError("not a pid")
+    libc = ctypes.CDLL(None, use_errno=True)
+    mib = (ctypes.c_int * 3)(1, 49, pid)  # CTL_KERN, KERN_PROCARGS2
+    size = ctypes.c_size_t(0)
+    if libc.sysctl(mib, 3, None, ctypes.byref(size), None, ctypes.c_size_t(0)) != 0:
+        raise OSError(ctypes.get_errno(), "sysctl")
+    buffer = ctypes.create_string_buffer(size.value)
+    if libc.sysctl(mib, 3, buffer, ctypes.byref(size), None, ctypes.c_size_t(0)) != 0:
+        raise OSError(ctypes.get_errno(), "sysctl")
+    raw = buffer.raw[:size.value]
+    count = int.from_bytes(raw[:4], sys.byteorder)
+    rest = raw[raw.index(b"\0", 4):].lstrip(b"\0")
+    return [a.decode("utf-8", "replace") for a in rest.split(b"\0")[:count]]
 
 
 def _has_option(args: list, name: str, value: str) -> bool:
