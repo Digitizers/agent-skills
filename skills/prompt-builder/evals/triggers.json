@@ -1,0 +1,12 @@
+[
+  { "query": "תכתוב לי פרומפט ל-Claude Code שיתכנן מערכת הזמנות למסעדה", "should_trigger": true },
+  { "query": "write me a prompt for ChatGPT that turns meeting notes into a follow-up email", "should_trigger": true },
+  { "query": "תשפר את הפרומפט הזה, הוא יוצא ארוך מדי", "should_trigger": true },
+  { "query": "I have a rough idea for a Lovable app, help me turn it into a good prompt", "should_trigger": true },
+  { "query": "adapt this Gemini prompt so it works in Claude", "should_trigger": true },
+  { "query": "write a handoff so the next session can continue this work", "should_trigger": false },
+  { "query": "generate a product photo of a leather bag on a marble table", "should_trigger": false },
+  { "query": "send the other agent a task to update the DNS records", "should_trigger": false },
+  { "query": "why does the shell prompt in my terminal show the wrong git branch?", "should_trigger": false },
+  { "query": "תסכם לי את הפגישה מאתמול בחמש שורות", "should_trigger": false }
+]
